@@ -21,6 +21,8 @@
 
 ---
 
+In sessions mode, optional `REAPER_BROWSER_GC` names one executable. Its `count` command prints one nonnegative integer. Applying cleanup invokes `apply` only for a positive count.
+
 ## 🏆 Why Tombstone Reaper?
 
 In classic development, dead code is just "ugly to look at"; but in the **AI agent / LLM era**, tombstoned code directly burns money (tokens), produces hallucinations, and stuffs deprecated logic into context.
@@ -85,7 +87,7 @@ No complex dependencies. Pure Bash driver. Run from any project root:
 
 ## 🤖 Hook as an AI Agent skill
 
-Fully complies with `CS Skill Spec v1.0`. Mount `SKILL.md` and your agent (Claude Code / Codex / DSH / Cursor) gains the reaper instinct:
+Mount `SKILL.md` and your agent (Claude Code / Codex / DSH / Cursor) gains the reaper instinct:
 
 - Trigger words: `"reap tombstones"`, `"clean dead code"`, `"subtract-first"`, `"tombstone"`, `"show what should be deleted"`.
 

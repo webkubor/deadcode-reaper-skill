@@ -38,7 +38,7 @@ metadata:
 | **🗑️ 幽灵垃圾** | `*.bak`、`*.bak2`、`*.update.lock`、`*~`、`.DS_Store` | 污染 `git status`，容易误提交进仓库 | 彻底粉碎删除 |
 | **📄 草稿碎片** | < 100 字节且无 frontmatter 的散落 `.md` | 误导全局搜索，形成知识噪音 | 归档或删除 |
 | **🌳 孤立工作树** | 关联任务已结束、HEAD 干净但未 prune 的 `git worktree` | 导致本地全局搜索（grep/find）双倍冗余 | `--apply` 模式下 `git worktree remove` 安全解绑 |
-| **🧟 会话遗留资产** | 已并入的本地/远端分支、`/tmp/<项目>-*` 诊断残留、stash、Agent 浏览器 TaskSpace | 任务结束没人管：17 个 worktree 曾占死 15 条已并入分支，/tmp 脚本无判据无人清 | `--sessions` 触发；分支须已并入且不被 worktree 占用；/tmp 须超龄且无进程占用；stash/浏览器只报告或需显式开关 |
+| **🧟 会话遗留资产** | 已并入的本地/远端分支、`/tmp/<项目>-*` 诊断残留、stash | 任务结束没人管：17 个 worktree 曾占死 15 条已并入分支，/tmp 脚本无判据无人清 | `--sessions` 触发；分支须已并入且不被 worktree 占用；/tmp 须超龄且无进程占用；stash 只报告或需显式开关 |
 | **⚡ 构建与系统缓存** | 项目级 `__pycache__` / `.turbo` 及系统级包管理器（npm/pip/go/brew）缓存 | 白白蚕食数 GB 到数十 GB 磁盘空间 | 需加 `--cache` 或 `--system-cache` 触发清理 |
 | **🕳️ 无消费方资源**（2026-11-17 并入 resource-audit） | 没有任何消费方的密钥/模型/缓存/分支/任务（判据是「谁在用」，**不是**「多大多旧」）；实例：secret_vault 孤儿密钥曾占 44% | 空烧成本、占检索池、误导盘点 | 审计出无消费方后按本表对应类别处置；密钥/模型类先验证有效性再清 |
 
@@ -49,8 +49,8 @@ metadata:
 | 场景 | 走哪个 | 授权语义 |
 |---|---|---|
 | 日常垃圾：墓碑/幽灵/备份/草稿/工作树/会话资产/缓存/无消费方资源 | **本技能** | 铁律命中**免请示**直接减法 |
-| 服务/仓库/部署/凭据/数据的退役下线 | `cs skill show service-retirement` | **需授权**，六层清单（运行/源码/本机/数据/身份/发现）+ 备份 + 逐项复查，范围不清先问 |
-| 定时任务的价值密度与僵尸 cron | `cs skill show cron-management` | 按「谁的任务、多久跑一次」判断，不按资产清理判据 |
+| 服务/仓库/部署/凭据/数据的退役下线 | 所属项目的退役流程 | **需授权**，六层清单（运行/源码/本机/数据/身份/发现）+ 备份 + 逐项复查，范围不清先问 |
+| 定时任务的价值密度与僵尸 cron | 定时任务维护手册 | 按「谁的任务、多久跑一次」判断，不按资产清理判据 |
 
 > ⚠️ 墓碑铁律的「免请示」**绝不适用于服务/凭据/数据退役** —— 那是 service-retirement
 > 的授权领地。把免请示语义带进退役 = 用垃圾回收的刀切生产资产。
@@ -79,13 +79,13 @@ bash scripts/reap.sh --bury --deep # 或 --all
 bash scripts/reap.sh --bury --share
 ```
 
-### 5. 收割会话过程资产（分支 / /tmp 遗留 / stash / 浏览器窗口）
+### 5. 收割会话过程资产（分支 / /tmp 遗留 / stash）
 ```bash
-bash scripts/reap.sh --check --sessions    # 报告已并入分支、/tmp 项目遗留、stash、Agent 浏览器 TaskSpace
+bash scripts/reap.sh --check --sessions    # 报告已并入分支、/tmp 项目遗留、stash
 bash scripts/reap.sh --bury  --sessions    # 删已并入分支 + 超龄 /tmp 遗留（stash 只报告，默认不动）
 bash scripts/reap.sh --bury  --sessions --remote --stash  # 连远端已并入分支与 stash 一起清
 ```
-判据：分支须 `git merge-base --is-ancestor HEAD` 且不被任何 worktree 占用（被占分支 `-d` 必失败，先清 worktree）；`/tmp` 条目须匹配 `<项目名>-*`、mtime 超过 `REAP_SESS_STALE_DAYS`（默认 7 天）、不在最近 1 小时内、且无活跃进程占用（`lsof +D`，保护并行会话）。Agent 浏览器窗口委托 `cs browser gc`（装了 cs 才生效）。
+判据：分支须 `git merge-base --is-ancestor HEAD` 且不被任何 worktree 占用（被占分支 `-d` 必失败，先清 worktree）；`/tmp` 条目须匹配 `<项目名>-*`、mtime 超过 `REAP_SESS_STALE_DAYS`（默认 7 天）、不在最近 1 小时内、且无活跃进程占用（`lsof +D`，保护并行会话）。
 
 ### 6. 查看累计功德账本
 ```bash

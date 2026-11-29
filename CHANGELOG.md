@@ -54,7 +54,6 @@
   - **远端已并入分支**：相对 origin/main 同理判定，需 `--apply --remote` 才删；
   - **/tmp 项目遗留**：`<项目名>-*` / `<项目名>_*` 且 mtime 超过 `REAP_SESS_STALE_DAYS`（默认 7 天）且**不在最近 1 小时内**（双保险）且无活跃进程占用（`lsof +D`，保护并行会话）；macOS `/tmp` 与 `/private/tmp` 以设备号+inode 去重；
   - **stash**：默认只报告，`--apply --stash` 才 drop（stash 常藏未收编工作）；
-  - **Agent 浏览器 TaskSpace**：委托 `cs browser gc`（装了 cs 才生效）。
 - 功德账本新增 `total_branches` / `total_tmp_items` / `total_worktrees` 三个维度，`--stats` 战报可见「🧟 累计收割会话遗留」。
 
 ### 背景

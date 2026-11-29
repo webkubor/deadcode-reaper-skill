@@ -26,7 +26,7 @@ usage() {
 选项:
   --check | --dry-run   只读检查，不动文件（默认）
   --apply | --bury      执行安全入土清理
-  --sessions            收割「会话过程资产」：已并入分支、/tmp 项目遗留、过期 stash、Agent 浏览器窗口
+  --sessions            收割「会话过程资产」：已并入分支、/tmp 项目遗留、过期 stash
   --remote              配合 --sessions --apply：连远端同名已并入分支一并删除（需推送权限）
   --stash               配合 --sessions --apply：连 stash 一起 drop（默认只报告不删）
   --share               只打功德战报与晒单卡片，跳过逐项清单
@@ -43,7 +43,7 @@ usage() {
   📄  草稿碎片   < 100 字节且无 frontmatter 的散落 .md
   🌳  孤立工作树 仅 --apply：HEAD 干净且非主工作树，安全 prune
   🧟  会话遗留   仅 --sessions：已并入 main 的分支、/tmp 下本项目遗留（>7天且无进程占用）、
-                 过期 stash（默认只报告）、Agent 浏览器任务空间（cs browser gc）
+                 过期 stash（默认只报告）
   ⚡  构建缓存   项目级构建产物与系统级包管理器纯缓存（需 --cache / --system-cache）
 EOF
 }
@@ -446,7 +446,7 @@ branch_skip_targets=()
 rbranch_reap_targets=()
 tmp_reap_targets=()
 stash_report_items=()
-browser_gc_count=0
+browser_count=0
 freed_skills_count=${#tombstones[@]}
 freed_ai_count=${#ai_artifacts[@]}
 freed_garbage_count=${#garbage_files[@]}
@@ -502,7 +502,7 @@ fi
 
 # ===== 会话过程资产收割（仅 --sessions）=====
 # 教训来源（2026-10-23 GHAM 清理）：17 个残留 worktree 占着 15 条已并入分支删不掉、
-# /tmp 诊断脚本无判据、Agent 浏览器窗口任务结束没人关 —— 门禁只管代码，没人管过程资产。
+# /tmp 诊断脚本也需要明确的回收判据。
 if [ "$ENABLE_SESSIONS" -eq 1 ]; then
   # ① 已并入的本地分支（is-ancestor + 非 main/master/develop + 不被任何 worktree 占用）
   if git rev-parse --git-dir >/dev/null 2>&1; then
@@ -576,14 +576,11 @@ if [ "$ENABLE_SESSIONS" -eq 1 ]; then
     done <<< "$deduped"
   fi
 
-  # ③ Agent 浏览器任务空间（委托给 cs browser gc，它自带归属与 dry-run 判据）
-  if command -v cs >/dev/null 2>&1; then
-    gc_out="$(cs browser gc --dry-run --non-interactive 2>/dev/null || true)"
-    gc_n=""
-    if echo "$gc_out" | grep -qE '发现 [0-9]+ 个待回收'; then
-      gc_n="$(echo "$gc_out" | grep -oE '[0-9]+' | head -1)"
+  if [ -n "${REAPER_BROWSER_GC:-}" ]; then
+    if ! browser_count="$("$REAPER_BROWSER_GC" count)" || ! [[ "$browser_count" =~ ^[0-9]+$ ]]; then
+      echo "REAPER_BROWSER_GC count 必须成功返回单行非负整数。" >&2
+      exit 1
     fi
-    if [ -n "$gc_n" ]; then browser_gc_count="$gc_n"; fi
   fi
 fi
 
@@ -686,12 +683,12 @@ if [ "$SHARE_MODE" -eq 0 ]; then
     else
       echo "  ✅ 无 /tmp 项目遗留"
     fi
+    if [[ "$browser_count" =~ [1-9] ]]; then
+      echo "  浏览器待回收：$browser_count"
+    fi
     if [ "${#stash_report_items[@]}" -gt 0 ]; then
       echo "  📌 stash 残留 (${#stash_report_items[@]} 条，默认只报告；--apply --stash 才 drop):"
       for s in "${stash_report_items[@]}"; do echo "    - $s"; done
-    fi
-    if [ "$browser_gc_count" -gt 0 ]; then
-      echo "  🖥️  Agent 浏览器任务空间待回收: ${browser_gc_count} 个"
     fi
   fi
 
@@ -699,7 +696,7 @@ if [ "$SHARE_MODE" -eq 0 ]; then
 fi
 
 if [ "$total_items" -eq 0 ] && [ "${#wt_reap_targets[@]}" -eq 0 ] && [ "$system_cache_freed_bytes" -eq 0 ] \
-   && [ "$browser_gc_count" -eq 0 ] && [ "${#stash_report_items[@]}" -eq 0 ]; then
+   && ! [[ "$browser_count" =~ [1-9] ]] && [ "${#stash_report_items[@]}" -eq 0 ]; then
   if [ "$SHARE_MODE" -eq 0 ]; then
     echo "🎉 恭喜！未发现任何死代码与墓碑，项目很干净！"
   fi
@@ -829,9 +826,8 @@ if [ "$ENABLE_SESSIONS" -eq 1 ]; then
       fi
     done
   fi
-  if [ "$browser_gc_count" -gt 0 ] && command -v cs >/dev/null 2>&1; then
-    [ "$SHARE_MODE" -eq 0 ] && echo "  🖥️  回收 Agent 浏览器任务空间..."
-    cs browser gc --non-interactive >/dev/null 2>&1 || true
+  if [[ "$browser_count" =~ [1-9] ]]; then
+    "$REAPER_BROWSER_GC" apply || exit 1
   fi
 fi
 

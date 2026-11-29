@@ -39,10 +39,12 @@
 | **偷偷减法，无人知晓**：删除了几千行死代码，团队没人感知 | 开发者缺乏做减法的成就感，倾向于一直堆积"加法" | **入土功德战报**：自动生成炫酷的「减法战报」，晒出超度技能数与释放 Token |
 | **临时文件堆积**：构建调试留下的 `*.bak`、`*.tmp`、`*.orig`、`.DS_Store` | 污染 `git status`，极易意外 commit 进版本历史 | **雷达粉碎**：自动嗅探并清理所有无用的备份与临时镜像 |
 | **依赖缓存膨胀**：开发环境残留几十 GB 的 npm/go/pip/brew 构建缓存 | 蚕食硬盘容量，拖慢 IDE 索引速度 | **深度减法 (`--cache`/`--deep`)**：一键安全蒸发系统与项目构建垃圾 |
-| **会话遗留无人管**：任务结束后留下的已并入分支、worktree、/tmp 诊断脚本、Agent 浏览器窗口没人清 | 17 个 worktree 曾占死 15 条已并入分支；/tmp 脚本无判据永远没人删 | **会话资产 GC (`--sessions`)**：已并入分支、超龄 /tmp 遗留、stash、浏览器窗口统一收割 |
+| **会话遗留无人管**：任务结束后留下的已并入分支、worktree、/tmp 诊断脚本无人清理 | 17 个 worktree 曾占死 15 条已并入分支；/tmp 脚本无判据永远没人删 | **会话资产 GC (`--sessions`)**：已并入分支、超龄 /tmp 遗留、stash统一收割 |
 | **不敢删代码**："万一以后还要用呢？" | 仓库无限熵增，每个未来的维护者都要多花 10 分钟重新判断 | **版本控制即永生**：无用即删除的充分理由，Git 历史就是终极安全网 |
 
 ---
+
+可选设置 `REAPER_BROWSER_GC` 为单个可执行文件。使用 `--sessions` 时以 `count` 查询待回收数（单行非负整数），仅在执行回收且数量大于零时以 `apply` 调用。
 
 ## 📜 晒出你的减法战报 (Bragging & Certificate)
 
@@ -82,7 +84,7 @@
 # 3. 全量深度减法（含项目构建缓存、系统级纯缓存与会话过程资产）
 ./scripts/reap.sh --bury --deep   # 或 --all，彻底回血数 GB 磁盘
 
-# 4. 只收割「会话过程资产」：已并入分支 / /tmp 项目遗留 / stash / Agent 浏览器窗口
+# 4. 只收割「会话过程资产」：已并入分支 / /tmp 项目遗留 / stash
 ./scripts/reap.sh --check --sessions    # 先看报告
 ./scripts/reap.sh --bury  --sessions    # 删已并入分支 + 超龄 /tmp 遗留（stash 只报告）
 ./scripts/reap.sh --bury  --sessions --remote --stash  # 连远端分支与 stash 一起清
@@ -98,7 +100,7 @@
 
 ## 🤖 作为 AI Agent 技能接入
 
-本仓库完全符合 `CS Skill Spec v1.0` 规范，只需挂载 `SKILL.md`，你的 Agent（Claude Code / Codex / DSH / Cursor）即可获得清道夫本能：
+只需挂载 `SKILL.md`，你的 Agent（Claude Code / Codex / DSH / Cursor）即可获得清道夫本能：
 * 唤醒词：`"收割墓碑"`、`"清理死代码"`、`"减法优先"`、`"tombstone"`、`"看看有什么该删的"`。
 
 克隆仓库后，在仓库根目录运行：
