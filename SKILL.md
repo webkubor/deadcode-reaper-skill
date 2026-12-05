@@ -1,7 +1,7 @@
 ---
 name: deadcode-reaper-skill
 version: 1.5.0
-description: "代码与技能墓碑收割机 — 识别并清除代码库中「自称已废」的墓碑技能、AI 幽灵碎片、死代码、临时备份与无用构建缓存，并审计无消费方资源（密钥/模型/缓存/分支/任务，判据「谁在用」）。自动统计释放的 Token 与战报卡片。无用本身就是删除的充分理由，立了墓碑不叫下线，入土为安才叫下线。触发词: 墓碑、死代码、减法、垃圾回收、清理无用、tombstone、reaper、清理技能、代码下线、gc、减法优先、tombstone-reaper、磁盘清理、治理盘点、资源审计、密钥审计、无消费方、孤儿密钥。"
+description: "代码与技能墓碑收割机 — 识别并清除代码库中「自称已废」的墓碑技能、AI 幽灵碎片、死代码、临时备份与无用构建缓存，并审计无消费方资源（密钥/模型/缓存/分支/任务，判据「谁在用」），含 macOS 系统授权（TCC）里已删应用留下的永久遗留。自动统计释放的 Token 与战报卡片。无用本身就是删除的充分理由，立了墓碑不叫下线，入土为安才叫下线。触发词: 墓碑、死代码、减法、垃圾回收、清理无用、tombstone、reaper、清理技能、代码下线、gc、减法优先、tombstone-reaper、磁盘清理、治理盘点、资源审计、密钥审计、无消费方、孤儿密钥、系统授权、隐私授权、TCC、已删应用残留、授权遗留。"
 license: MIT
 author: webkubor
 category: devops
@@ -70,6 +70,45 @@ metadata:
 
 > ⚠️ 墓碑铁律的「免请示」**绝不适用于服务/凭据/数据退役** —— 那是 service-retirement
 > 的授权领地。把免请示语义带进退役 = 用垃圾回收的刀切生产资产。
+
+### 子域：macOS 系统授权遗留（TCC）
+
+**删掉 app 不会删掉它的隐私授权。** macOS 的 TCC 授权与 app 文件解耦——系统故意保留
+授权记录，这样重装后不用重新授权。所以 app 删了，`系统设置 → 隐私与安全性` 里的条目
+会**永久留着**，直到有人主动清。这是本技能过去漏掉的一整个域。
+
+数据库：`~/Library/Application Support/com.apple.TCC/TCC.db`（用户级，sqlite3 可读写）。
+
+`access` 表的 `client` 有两种形态，**判据完全不同**：
+
+| 形态 | 判据 | 可靠性 |
+|---|---|---|
+| 绝对路径 | `[ -e "$client" ]` 为假 → 已删 | **可靠**，直接删 |
+| bundle id | 不在 app 目录里 → 已删 | 必须用下面的方法，**不能用 mdfind / lsregister** |
+
+**bundle id 的判据坑**（2026-12-05 实测）：`mdfind` 和 `lsregister -dump` 都会大量假阴性——
+系统组件（`com.apple.accessibility.AccessibilityUIServer`）和 CLI 工具
+（`com.anthropic.claude-code`）根本不在它们的索引里。拿它们当判据会误删系统授权，
+授权一没，系统功能直接罢工。
+
+可靠做法是**直接扫 app 目录取 bundle id**：
+
+```bash
+for d in /Applications "$HOME/Applications" /System/Applications /System/Library/CoreServices; do
+  [ -d "$d" ] || continue
+  for a in "$d"/*.app; do
+    [ -e "$a" ] || continue
+    mdls -name kMDItemCFBundleIdentifier "$a" 2>/dev/null | sed 's/.*= //' | tr -d '"'
+  done
+done | sort -u
+```
+
+**流程**：① `cp` 备份 TCC.db 到 `~/.local/state/` → ② 路径型失效的先删（零风险）
+→ ③ bundle id 用上面的清单比对，**逐个抽查高价值 app 是否真没装**（VSCode / QQ / Docker
+这类容易装在非标准位置的）→ ④ 事务删除 → ⑤ 复查失效 client 归零。
+
+**同类规则：npm 包超过 72 小时不能 unpublish**，只能 `npm deprecate`。停护一个项目时
+别以为「删库」就等于 npm 上消失了——包会一直在，真实用户还在下载。清之前先查月下载量。
 
 ---
 
