@@ -16,7 +16,7 @@
 </p>
 
 <p align="center">
-  <img src="https://cdn.jsdelivr.net/gh/webkubor/free-imgbed@main/tombstone-reaper/burial-certificate-2026-09-19.png" alt="Tombstone Reaper Cyberpunk Terminal UI" width="680" style="border-radius: 8px; box-shadow: 0 4px 20px rgba(0,255,170,0.15);">
+  <img src="https://cdn.jsdelivr.net/gh/webkubor/free-imgbed@main/projects/tombstone-reaper/burial-certificate-2026-09-19.png" alt="Tombstone Reaper Cyberpunk Terminal UI" width="680" style="border-radius: 8px; box-shadow: 0 4px 20px rgba(0,255,170,0.15);">
 </p>
 
 ---
