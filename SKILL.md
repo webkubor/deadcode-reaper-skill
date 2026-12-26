@@ -1,6 +1,6 @@
 ---
 name: deadcode-reaper-skill
-version: 1.5.0
+version: 1.6.0
 description: "代码与技能墓碑收割机 — 识别并清除代码库中「自称已废」的墓碑技能、AI 幽灵碎片、死代码、临时备份与无用构建缓存，并审计无消费方资源（密钥/模型/缓存/分支/任务，判据「谁在用」），含 macOS 系统授权（TCC）里已删应用留下的永久遗留。自动统计释放的 Token 与战报卡片。无用本身就是删除的充分理由，立了墓碑不叫下线，入土为安才叫下线。触发词: 墓碑、死代码、减法、垃圾回收、清理无用、tombstone、reaper、清理技能、代码下线、gc、减法优先、tombstone-reaper、磁盘清理、治理盘点、资源审计、密钥审计、无消费方、孤儿密钥、系统授权、隐私授权、TCC、已删应用残留、授权遗留。"
 license: MIT
 author: webkubor
@@ -53,7 +53,7 @@ metadata:
 | **🤖 AI 幽灵** | `*.rej`（Patch 失败抛弃块）、`*.scratch.*`、`scratch/temp_*`、`temp_*.py` | 污染 Agent 检索上下文，产生模型幻觉 | 彻底粉碎删除 |
 | **🗑️ 幽灵垃圾** | `*.bak`、`*.bak2`、`*.update.lock`、`*~`、`.DS_Store` | 污染 `git status`，容易误提交进仓库 | 彻底粉碎删除 |
 | **📄 草稿碎片** | < 100 字节且无 frontmatter 的散落 `.md` | 误导全局搜索，形成知识噪音 | 归档或删除 |
-| **🌳 孤立工作树** | 关联任务已结束、HEAD 干净但未 prune 的 `git worktree` | 导致本地全局搜索（grep/find）双倍冗余 | `--apply` 模式下 `git worktree remove` 安全解绑 |
+| **🌳 残留工作树** | 任务已结束、没人收的 `git worktree` | 导致本地全局搜索（grep/find）双倍冗余 | 能不能删只由 `cs wt gc` 判断：`--check` 用 `--dry-run` 预演，`--bury` 才删；没有 `cs wt gc` 时只列出、不删 |
 | **🧟 会话遗留资产** | 已并入的本地/远端分支、`/tmp/<项目>-*` 诊断残留、stash | 任务结束没人管：17 个 worktree 曾占死 15 条已并入分支，/tmp 脚本无判据无人清 | `--sessions` 触发；分支须已并入且不被 worktree 占用；/tmp 须超龄且无进程占用；stash 只报告或需显式开关 |
 | **⚡ 构建与系统缓存** | 项目级 `__pycache__` / `.turbo` 及系统级包管理器（npm/pip/go/brew）缓存 | 白白蚕食数 GB 到数十 GB 磁盘空间 | 需加 `--cache` 或 `--system-cache` 触发清理 |
 | **🕳️ 无消费方资源**（2026-11-17 并入 resource-audit） | 没有任何消费方的密钥/模型/缓存/分支/任务（判据是「谁在用」，**不是**「多大多旧」）；实例：secret_vault 孤儿密钥曾占 44% | 空烧成本、占检索池、误导盘点 | 审计出无消费方后按本表对应类别处置；密钥/模型类先验证有效性再清 |
@@ -142,7 +142,14 @@ bash scripts/reap.sh --bury  --sessions --remote --stash  # 连远端已并入�
 ```
 判据：分支须 `git merge-base --is-ancestor HEAD` 且不被任何 worktree 占用（被占分支 `-d` 必失败，先清 worktree）；`/tmp` 条目须匹配 `<项目名>-*`、mtime 超过 `REAP_SESS_STALE_DAYS`（默认 7 天）、不在最近 1 小时内、且无活跃进程占用（`lsof +D`，保护并行会话）。
 
-### 6. 查看累计功德账本
+### 6. worktree 交给 `cs wt gc`
+本技能不自带 worktree 判断。「`git status` 干净」看不到被忽略的 `.env` 和数据库，也不知道分支有没有合入，照它删会丢东西。
+
+- PATH 里有带 `wt gc` 的 `cs`：转交给它，并转述它的结论。可用 `REAPER_CS` 指定别的路径。
+- 没有：只列出 worktree，请逐个确认后自己用 `git worktree remove`（不加 `--force`）。
+- 已有别的定时任务在清理 worktree：加 `--no-worktrees` 跳过。
+
+### 7. 查看累计功德账本
 ```bash
 bash scripts/reap.sh --stats
 ```

@@ -2,6 +2,20 @@
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)。
 
+## [1.6.0] - 2026-12-26
+
+### 变更 (Changed)
+
+- **worktree 能不能删改由 `cs wt gc` 判断，本技能不再自带一套**。旧判据只看 `git status` 干净，看不到被忽略的 `.env` 和数据库，也不看分支有没有合入，`--bury` 可能误删。
+- `--check` 只用 `--dry-run` 调用它，保持只读；`--bury` 才真删，并且不碰分支。
+- **没有 `cs wt gc` 时只列出 worktree，`--bury` 也不删**。以前会直接删掉干净的 worktree，也会 prune 失效记录，现在都不做。
+- 新增 `--no-worktrees`（跳过 worktree）和环境变量 `REAPER_CS`（指定 cs 的路径）。同名但没有 `wt gc` 的 `cs` 不会被当真。
+
+### 测试 (Tests)
+
+- 重写 T8：没有 cs、同名的别家 cs、只读预演、报错、真删各一组，确认带 `.env` 的 worktree 不会丢。
+- 自检加进 GitHub Actions，在 Linux 和 macOS 上都跑。
+
 ## [1.5.0] - 2026-12-04
 
 ### 变更 (Changed)

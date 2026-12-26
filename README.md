@@ -88,6 +88,7 @@
 ./scripts/reap.sh --check --sessions    # 先看报告
 ./scripts/reap.sh --bury  --sessions    # 删已并入分支 + 超龄 /tmp 遗留（stash 只报告）
 ./scripts/reap.sh --bury  --sessions --remote --stash  # 连远端分支与 stash 一起清
+./scripts/reap.sh --check --no-worktrees  # 不看 worktree（能不能删由 cs wt gc 判断，没装时只列出）
 
 # 5. 只打晒单卡片，跳过逐项清单（适合贴 PR / 社交媒体）
 ./scripts/reap.sh --bury --share
