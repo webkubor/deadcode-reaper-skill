@@ -17,6 +17,7 @@ ENABLE_SYSTEM_CACHE=0
 ENABLE_SESSIONS=0
 ENABLE_REMOTE=0
 ENABLE_STASH=0
+ENABLE_WORKTREES=1
 SESS_STALE_DAYS="${REAP_SESS_STALE_DAYS:-7}"
 
 usage() {
@@ -29,6 +30,7 @@ usage() {
   --sessions            收割「会话过程资产」：已并入分支、/tmp 项目遗留、过期 stash
   --remote              配合 --sessions --apply：连远端同名已并入分支一并删除（需推送权限）
   --stash               配合 --sessions --apply：连 stash 一起 drop（默认只报告不删）
+  --no-worktrees        不看 worktree（已有别的定时任务在清理时用，避免重复跑）
   --share               只打功德战报与晒单卡片，跳过逐项清单
   --cache               扫描并清理项目内的临时构建缓存（__pycache__, .turbo, .next 等）
   --system-cache        清理开发者系统全局依赖纯缓存（npm, pip, go, brew, updater）
@@ -41,7 +43,7 @@ usage() {
   🤖  AI 幽灵    *.rej (补丁拒绝块) / *.scratch.* / temp_*.py / scratch/ 临时脚本（跳过 venv/site-packages）
   🗑️  幽灵垃圾   *.bak / *.bak2 / *.update.lock / *~ / *.tmp / *.orig / .DS_Store
   📄  草稿碎片   < 100 字节且无 frontmatter 的散落 .md
-  🌳  孤立工作树 仅 --apply：HEAD 干净且非主工作树，安全 prune
+  🌳  残留工作树 能不能删由 cs wt gc 判断（--check 只预演，--apply 才删）；没装 cs 时只列出、不删
   🧟  会话遗留   仅 --sessions：已并入 main 的分支、/tmp 下本项目遗留（>7天且无进程占用）、
                  过期 stash（默认只报告）
   ⚡  构建缓存   项目级构建产物与系统级包管理器纯缓存（需 --cache / --system-cache）
@@ -58,6 +60,7 @@ for arg in "$@"; do
     --sessions) ENABLE_SESSIONS=1 ;;
     --remote) ENABLE_REMOTE=1 ;;
     --stash) ENABLE_STASH=1 ;;
+    --no-worktrees) ENABLE_WORKTREES=0 ;;
     --deep|--all)
       ENABLE_CACHE=1
       ENABLE_SYSTEM_CACHE=1
@@ -193,7 +196,7 @@ render_cyberpunk_card() {
   CARD_AI="$freed_ai_count" \
   CARD_DRAFTS="$freed_drafts_count" \
   CARD_GARBAGE="$freed_garbage_count" \
-  CARD_WORKTREES="${#wt_reap_targets[@]}" \
+  CARD_WORKTREES="$wt_reaped_count" \
   CARD_BRANCHES="$freed_branches_count" \
   CARD_TMP_ITEMS="$freed_tmp_count" \
   CARD_ENABLE_SESSIONS="$ENABLE_SESSIONS" \
@@ -482,44 +485,41 @@ if [ -z "$est_tokens" ]; then est_tokens=0; fi
 # 总计缩减磁盘容量（文本类 + 缓存类）
 grand_total_bytes=$((total_freed_bytes + freed_cache_bytes + system_cache_freed_bytes))
 
-# 孤立 worktree 列表（用于报告与 reap）
-wt_reap_targets=()
-wt_skip_targets=()
-if [ -d .git ] || [ -f .git ]; then
-  root_resolved="$(cd "$ROOT_PWD" 2>/dev/null && pwd -P)"
-  # 干净判据 = status --porcelain 为空（含未跟踪文件）。教训（2026-11-19）：旧判据只看
-  # diff HEAD/--cached，未跟踪的新文件被当成「干净」，再配 remove --force 会直接粉碎。
-  # 用 --porcelain 解析：路径可含空格，且能读到 locked 标记。
-  while IFS=$'\t' read -r wt_path wt_locked wt_main; do
-    [ -z "$wt_path" ] && continue
-    # 主工作区永不收割（在 linked worktree 里运行时它不等于 ROOT_PWD，须单独排除）
-    [ "$wt_main" = 1 ] && continue
-    # prunable：目录已不存在，只剩 git 元数据，apply 时走 git worktree prune
-    if [ ! -d "$wt_path" ]; then
-      wt_reap_targets+=("$wt_path")
-      continue
-    fi
-    wt_resolved="$(cd "$wt_path" 2>/dev/null && pwd -P)"
-    [ -z "$wt_resolved" ] && { wt_skip_targets+=("$wt_path (无法解析)"); continue; }
-    [ "$wt_resolved" = "$root_resolved" ] && continue
-    [ "$wt_locked" = 1 ] && { wt_skip_targets+=("$wt_path (locked)"); continue; }
-    wt_status="$(git -C "$wt_path" status --porcelain 2>/dev/null)" || { wt_skip_targets+=("$wt_path (status 失败)"); continue; }
-    if [ -n "$wt_status" ]; then
-      wt_skip_targets+=("$wt_path (有未提交或未跟踪文件)")
-      continue
-    fi
-    # 游离 HEAD 上独有的提交：删掉 worktree 后只剩 reflog，视为不安全。
-    # 注意不能用 `branch -a --contains HEAD`：游离时它会输出「* (no branch)」行，永不为空。
-    if ! git -C "$wt_path" symbolic-ref -q HEAD >/dev/null 2>&1 && \
-       [ -z "$(git -C "$wt_path" for-each-ref --contains HEAD --format='%(refname)' refs/heads refs/remotes 2>/dev/null)" ]; then
-      wt_skip_targets+=("$wt_path (游离 HEAD 有未入分支的提交)")
-      continue
-    fi
-    wt_reap_targets+=("$wt_path")
-  done < <(git worktree list --porcelain 2>/dev/null | awk '
-    /^worktree /{ if (p != "") print p "\t" l "\t" (n == 1); p = substr($0, 10); l = 0; n++ }
-    /^locked/{ l = 1 }
-    END{ if (p != "") print p "\t" l "\t" (n == 1) }' || true)
+# 残留 worktree：这里只数有几个，能不能删一律交给 cs wt gc 判断。
+# 本脚本不自带判据：「git status 干净」看不到被忽略的 .env 和数据库，也不知道分支有没有合入。
+wt_paths=()
+wt_report=""
+wt_failed=0
+wt_reaped_count=0
+wt_pending=0
+CS_WT=""
+
+# cs 这个名字别的工具也在用（例如 Scala 的 coursier），确认它真有 wt gc 才算数。
+find_cs_wt() {
+  local bin help
+  bin="$(command -v "${REAPER_CS:-cs}" 2>/dev/null)" || return 1
+  help="$("$bin" wt gc --help 2>/dev/null)" || return 1
+  case "$help" in
+    *--dry-run*--no-branches*) printf '%s' "$bin" ;;
+    *) return 1 ;;
+  esac
+}
+
+# 只处理 worktree（--no-branches）；分支仍归 --sessions 管。
+run_cs_wt_gc() {
+  wt_failed=0
+  wt_report="$("$CS_WT" wt gc --all --no-branches "$@" 2>&1)" || wt_failed=1
+}
+
+if [ "$ENABLE_WORKTREES" -eq 1 ] && git rev-parse --git-dir >/dev/null 2>&1; then
+  while IFS= read -r p; do
+    [ -n "$p" ] && wt_paths+=("$p")
+  done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | tail -n +2)
+  if [ "${#wt_paths[@]}" -gt 0 ] && CS_WT="$(find_cs_wt)"; then
+    run_cs_wt_gc --dry-run
+    # 只影响「项目很干净」这句话；真删由 cs 重新核对
+    wt_pending="$(printf '%s\n' "$wt_report" | grep -c '将回收：' || true)"
+  fi
 fi
 
 # ===== 会话过程资产收割（仅 --sessions）=====
@@ -731,20 +731,18 @@ if [ "$SHARE_MODE" -eq 0 ]; then
   fi
 
   # 工作树报告
-  if [ -d .git ] || [ -f .git ]; then
+  if [ "$ENABLE_WORKTREES" -eq 1 ] && git rev-parse --git-dir >/dev/null 2>&1; then
     echo ""
     echo "🌳 Git Worktree 状态:"
-    if [ "${#wt_reap_targets[@]}" -gt 0 ] || [ "${#wt_skip_targets[@]}" -gt 0 ]; then
-      if [ "${#wt_reap_targets[@]}" -gt 0 ]; then
-        echo "  🪓 可安全清理 (${#wt_reap_targets[@]} 个候选):"
-        for p in "${wt_reap_targets[@]}"; do echo "    - $p"; done
-      fi
-      if [ "${#wt_skip_targets[@]}" -gt 0 ]; then
-        echo "  ⚠️  跳过（不干净或不安全）(${#wt_skip_targets[@]} 个):"
-        for p in "${wt_skip_targets[@]}"; do echo "    - $p"; done
-      fi
-    else
+    if [ "${#wt_paths[@]}" -eq 0 ]; then
       echo "  ✅ 仅单一主工作区"
+    elif [ -n "$CS_WT" ]; then
+      echo "  由 cs wt gc 判断（以下是预演，未改动）:"
+      printf '%s\n' "$wt_report" | sed 's/^/    /'
+      [ "$wt_failed" -eq 0 ] || echo "  ⚠️  cs wt gc 没跑完整，原因见上"
+    else
+      echo "  📋 有 ${#wt_paths[@]} 个 worktree，本机没有 cs wt gc，只列出、不删:"
+      for p in "${wt_paths[@]}"; do echo "    - $p"; done
     fi
   fi
 
@@ -784,7 +782,7 @@ if [ "$SHARE_MODE" -eq 0 ]; then
   echo "--------------------------------------------------"
 fi
 
-if [ "$total_items" -eq 0 ] && [ "${#wt_reap_targets[@]}" -eq 0 ] && [ "$system_cache_freed_bytes" -eq 0 ] \
+if [ "$total_items" -eq 0 ] && [ "$wt_pending" -eq 0 ] && [ "$system_cache_freed_bytes" -eq 0 ] \
    && ! [[ "$browser_count" =~ [1-9] ]] && [ "${#stash_report_items[@]}" -eq 0 ]; then
   if [ "$SHARE_MODE" -eq 0 ]; then
     echo "🎉 恭喜！未发现任何死代码与墓碑，项目很干净！"
@@ -881,20 +879,19 @@ if [ "$ENABLE_SYSTEM_CACHE" -eq 1 ]; then
   rm -rf "$HOME/Library/Caches/"*updater* 2>/dev/null || true
 fi
 
-# 收割孤立 worktree（仅 status 全干净的）。不加 --force：扫描后若又出现新文件，git 自己会拒绝
-wt_pruned=0
-for p in "${wt_reap_targets[@]}"; do
-  if [ ! -d "$p" ]; then
-    [ "$wt_pruned" -eq 0 ] && git worktree prune 2>/dev/null; wt_pruned=1
-    [ "$SHARE_MODE" -eq 0 ] && echo "  🌳 已 prune 失效工作树记录: $p"
-    continue
+# 残留 worktree：交给 cs wt gc 删（它自己重新核对一遍，不沿用上面的预演结果）
+if [ "${#wt_paths[@]}" -gt 0 ] && [ -n "$CS_WT" ]; then
+  run_cs_wt_gc
+  # 按删除前后的实际数量计数，不解析它的输出文字
+  wt_left="$(git worktree list --porcelain 2>/dev/null | grep -c '^worktree ' || true)"
+  wt_reaped_count=$(( ${#wt_paths[@]} + 1 - wt_left ))
+  [ "$wt_reaped_count" -ge 0 ] || wt_reaped_count=0
+  if [ "$SHARE_MODE" -eq 0 ]; then
+    echo "  🌳 cs wt gc 清理 worktree $wt_reaped_count 个:"
+    printf '%s\n' "$wt_report" | sed 's/^/    /'
+    [ "$wt_failed" -eq 0 ] || echo "  ⚠️  cs wt gc 没跑完整，原因见上"
   fi
-  if git worktree remove "$p" 2>/dev/null; then
-    [ "$SHARE_MODE" -eq 0 ] && echo "  🌳 已清理孤立工作树: $p"
-  else
-    [ "$SHARE_MODE" -eq 0 ] && echo "  ⚠️  工作树清理失败: $p"
-  fi
-done
+fi
 
 # 收割会话过程资产（仅 --sessions --apply）
 if [ "$ENABLE_SESSIONS" -eq 1 ]; then
@@ -961,7 +958,7 @@ d['total_tokens'] = d.get('total_tokens', 0) + $est_tokens
 d['total_cache_bytes'] = d.get('total_cache_bytes', 0) + $ledger_cache_delta
 d['total_branches'] = d.get('total_branches', 0) + $freed_branches_count
 d['total_tmp_items'] = d.get('total_tmp_items', 0) + $freed_tmp_count
-d['total_worktrees'] = d.get('total_worktrees', 0) + ${#wt_reap_targets[@]}
+d['total_worktrees'] = d.get('total_worktrees', 0) + $wt_reaped_count
 d['last_project'] = '$(basename "$ROOT_PWD")'
 import datetime
 d['last_burial_time'] = datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')

@@ -170,7 +170,7 @@ assert_contains "  --help 含触发对象说明" "触发对象" "$out"
 # --- T5: 自食其果防御（reaper 不应在自家目录检出自己） ---
 echo ""
 echo "T5 · 自食其果防御（在 reaper 自己目录 --check 不命中自身）"
-out=$(bash "$SCRIPT" --check 2>&1)
+out=$(cd "$REPO_ROOT" && bash "$SCRIPT" --check 2>&1)
 assert_not_contains "  SKILL.md 不被误标为墓碑" "发现自称已废的【墓碑技能】" "$out"
 assert_contains "  自检显示'项目很干净'" "项目很干净" "$out"
 
@@ -249,46 +249,73 @@ else
 fi
 rm -f "/tmp/${tmp_proj}-newrun"
 
-# --- T8: worktree 干净判据含未跟踪文件（2026-11-19 教训：旧判据只看 diff，未跟踪文件会被 remove --force 粉碎） ---
+# --- T8: worktree 能不能删只听 cs wt gc 的；没有 cs 时只列出、不删 ---
+#
+# 旧版自带一套「git status 干净就删」的判据，看不到被忽略的 .env，也不看分支有没有合入。
 echo ""
-echo "T8 · worktree 收割只认 status 全干净"
+echo "T8 · worktree 交给 cs wt gc 判断"
 rm -rf "$TMP"
 mkdir -p "$TMP"
-# git 输出的是物理路径（macOS 上 /var → /private/var），断言须用 pwd -P 对齐，
-# 否则「不包含」类断言会因路径前缀不同而假阳性通过
+# git 输出的是物理路径（macOS 上 /var → /private/var），断言须用 pwd -P 对齐
 WTS="$(cd "$(mktemp -d)" && pwd -P)"
-TMP_P="$(cd "$TMP" && pwd -P)"
 gcommit() { git -c user.email=test@x -c user.name=test commit -q "$@"; }
-(cd "$TMP" && git init -q && echo base > base.txt && git add -A && gcommit -m "root")
-(cd "$TMP" && git worktree add -q "$WTS/wt-clean" -b wt-clean)
-(cd "$TMP" && git worktree add -q "$WTS/wt untracked" -b wt-untracked)
-echo "新写的未提交文件" > "$WTS/wt untracked/new-work.txt"
-(cd "$TMP" && git worktree add -q "$WTS/wt-locked" -b wt-locked && git worktree lock "$WTS/wt-locked")
-(cd "$TMP" && git worktree add -q --detach "$WTS/wt-detached")
-(cd "$WTS/wt-detached" && gcommit --allow-empty -m "游离提交")
+(cd "$TMP" && git init -q && printf '.env\n' > .gitignore && git add -A && gcommit -m "root")
+(cd "$TMP" && git worktree add -q "$WTS/wt env" -b wt-env)
+(cd "$TMP" && git worktree add -q "$WTS/wt-done" -b wt-done)
+echo "KEY=1" > "$WTS/wt env/.env"
 
-out=$(cd "$TMP" && bash "$SCRIPT" --check 2>&1)
-assert_contains "  干净 worktree 列为候选" "    - $WTS/wt-clean" "$out"
-assert_contains "  含空格路径完整解析且因未跟踪文件跳过" "$WTS/wt untracked (有未提交或未跟踪文件)" "$out"
-assert_contains "  locked worktree 跳过" "$WTS/wt-locked (locked)" "$out"
-assert_contains "  游离 HEAD 独有提交跳过" "$WTS/wt-detached (游离 HEAD 有未入分支的提交)" "$out"
+# 没有 cs：带 .env 的和干净的都只列出、不删
+out=$(cd "$TMP" && REAPER_CS=no-such-cs bash "$SCRIPT" --check 2>&1)
+assert_contains "  没有 cs 时列出 worktree（含空格路径）" "    - $WTS/wt env" "$out"
+assert_contains "  没有 cs 时说明只列出不删" "只列出、不删" "$out"
+(cd "$TMP" && REAPER_CS=no-such-cs bash "$SCRIPT" --bury >/dev/null 2>&1)
+assert_file_exists "  没有 cs 时 --bury 不删干净的 worktree" "$WTS/wt-done"
+assert_file_exists "  没有 cs 时 .env 幸存" "$WTS/wt env/.env"
 
-# 在 linked worktree 里运行：主工作区不得成为候选
-out=$(cd "$WTS/wt-clean" && bash "$SCRIPT" --check 2>&1)
-assert_not_contains "  linked worktree 里运行不把主工作区列为候选" "    - $TMP_P" "$out"
-assert_not_contains "  linked worktree 里运行不把自身列为候选" "    - $WTS/wt-clean" "$out"
+# 同名但没有 wt gc 的 cs（例如 coursier）按没有处理
+FAKE="$WTS/bin"
+mkdir -p "$FAKE"
+printf '#!/bin/sh\necho "$*" >> "%s/other.log"\nexit 1\n' "$WTS" > "$FAKE/other-cs"
+# 假 cs：记下收到的参数；真跑时只删 wt-done
+cat > "$FAKE/cs" <<EOF
+#!/bin/sh
+case "\$*" in *--help*) echo "--dry-run --no-branches"; exit 0 ;; esac
+echo "\$*" >> "$WTS/calls.log"
+case "\$*" in
+  *--dry-run*) echo "将回收：wt-done" ;;
+  *) git worktree remove "$WTS/wt-done" && echo "已回收：wt-done" ;;
+esac
+[ ! -e "$WTS/fail" ]
+EOF
+chmod +x "$FAKE/cs" "$FAKE/other-cs"
+out=$(cd "$TMP" && REAPER_CS="$FAKE/other-cs" bash "$SCRIPT" --bury 2>&1)
+assert_contains "  同名的别家 cs 不当真" "只列出、不删" "$out"
+assert_file_exists "  同名的别家 cs 不触发删除" "$WTS/wt-done"
 
-(cd "$TMP" && bash "$SCRIPT" --apply >/dev/null 2>&1)
-assert_file_gone "  干净 worktree 被移除" "$WTS/wt-clean"
-assert_file_exists "  未跟踪文件幸存" "$WTS/wt untracked/new-work.txt"
-assert_file_exists "  locked worktree 保留" "$WTS/wt-locked"
-assert_file_exists "  游离 HEAD worktree 保留" "$WTS/wt-detached"
+out=$(cd "$TMP" && REAPER_CS="$FAKE/cs" bash "$SCRIPT" --check 2>&1)
+assert_contains "  --check 转述 cs 的判断" "将回收：wt-done" "$out"
+if grep -qv -- '--dry-run' "$WTS/calls.log"; then
+  echo "  ✗ --check 调用了不带 --dry-run 的 cs"; FAIL=$((FAIL+1)); FAILED_TESTS+=("--check 只读")
+else
+  echo "  ✓ --check 只用 --dry-run 调用 cs"; PASS=$((PASS+1))
+fi
+assert_file_exists "  --check 之后 worktree 还在" "$WTS/wt-done"
 
-# prunable：目录被手动删掉后，apply 只 prune 元数据
-(cd "$TMP" && git worktree unlock "$WTS/wt-locked")
-rm -rf "$WTS/wt-locked"
-(cd "$TMP" && bash "$SCRIPT" --apply >/dev/null 2>&1)
-assert_not_contains "  失效 worktree 记录被 prune" "$WTS/wt-locked" "$(cd "$TMP" && git worktree list --porcelain)"
+: > "$WTS/calls.log"
+out=$(cd "$TMP" && REAPER_CS="$FAKE/cs" bash "$SCRIPT" --check --no-worktrees 2>&1)
+assert_not_contains "  --no-worktrees 不看 worktree" "Worktree 状态" "$out"
+assert_not_contains "  --no-worktrees 不调用 cs" "wt gc" "$(cat "$WTS/calls.log")"
+
+touch "$WTS/fail"
+out=$(cd "$TMP" && REAPER_CS="$FAKE/cs" bash "$SCRIPT" --check 2>&1)
+assert_contains "  cs 报错时说明没跑完整" "没跑完整" "$out"
+rm "$WTS/fail"
+
+out=$(cd "$TMP" && REAPER_CS="$FAKE/cs" bash "$SCRIPT" --bury 2>&1)
+assert_contains "  --bury 只清 worktree，不碰分支" "wt gc --all --no-branches" "$(tail -1 "$WTS/calls.log")"
+assert_contains "  --bury 按实际删掉的数量计数" "清理 worktree 1 个" "$out"
+assert_file_gone "  cs 判定可删的被删掉" "$WTS/wt-done"
+assert_file_exists "  cs 没删的保留（.env 还在）" "$WTS/wt env/.env"
 rm -rf "$WTS"
 
 # --- T9: 经软链调用时自身排除仍生效（2026-11-19 教训：批处理脚本 经 ~/.gemini/... 软链调用，
