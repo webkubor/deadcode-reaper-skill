@@ -24,7 +24,7 @@ metadata:
 ## 核心定律（减法优先）
 
 > 本节是「有没有用、该不该删」的**唯一真源**（owner 2026-12-04 拍板）。思维透镜 `subtraction`、
-> CortexOS `principles.md`、`local-workspace-hygiene.md` 只放指向本节的指针，不另写一份。
+> 各项目的规则文档只放指向本节的指针，不另写一份。
 
 **减法定律：无用本身就是删除的充分理由。删除不需要论证，保留才需要。**
 
@@ -53,7 +53,7 @@ metadata:
 | **🤖 AI 幽灵** | `*.rej`（Patch 失败抛弃块）、`*.scratch.*`、`scratch/temp_*`、`temp_*.py` | 污染 Agent 检索上下文，产生模型幻觉 | 彻底粉碎删除 |
 | **🗑️ 幽灵垃圾** | `*.bak`、`*.bak2`、`*.update.lock`、`*~`、`.DS_Store` | 污染 `git status`，容易误提交进仓库 | 彻底粉碎删除 |
 | **📄 草稿碎片** | < 100 字节且无 frontmatter 的散落 `.md` | 误导全局搜索，形成知识噪音 | 归档或删除 |
-| **🌳 残留工作树** | 任务已结束、没人收的 `git worktree` | 导致本地全局搜索（grep/find）双倍冗余 | 能不能删只由 `cs wt gc` 判断：`--check` 用 `--dry-run` 预演，`--bury` 才删；没有 `cs wt gc` 时只列出、不删 |
+| **🌳 残留工作树** | 任务已结束、没人收的 `git worktree` | 导致本地全局搜索（grep/find）双倍冗余 | 能不能删由你外接的清理程序判断：`--check` 用 `--dry-run` 预演，`--bury` 才删；没接时只列出、不删 |
 | **🧟 会话遗留资产** | 已并入的本地/远端分支、`/tmp/<项目>-*` 诊断残留、stash | 任务结束没人管：17 个 worktree 曾占死 15 条已并入分支，/tmp 脚本无判据无人清 | `--sessions` 触发；分支须已并入且不被 worktree 占用；/tmp 须超龄且无进程占用；stash 只报告或需显式开关 |
 | **⚡ 构建与系统缓存** | 项目级 `__pycache__` / `.turbo` 及系统级包管理器（npm/pip/go/brew）缓存 | 白白蚕食数 GB 到数十 GB 磁盘空间 | 需加 `--cache` 或 `--system-cache` 触发清理 |
 | **🕳️ 无消费方资源**（2026-11-17 并入 resource-audit） | 没有任何消费方的密钥/模型/缓存/分支/任务（判据是「谁在用」，**不是**「多大多旧」）；实例：secret_vault 孤儿密钥曾占 44% | 空烧成本、占检索池、误导盘点 | 审计出无消费方后按本表对应类别处置；密钥/模型类先验证有效性再清 |
@@ -142,11 +142,11 @@ bash scripts/reap.sh --bury  --sessions --remote --stash  # 连远端已并入�
 ```
 判据：分支须 `git merge-base --is-ancestor HEAD` 且不被任何 worktree 占用（被占分支 `-d` 必失败，先清 worktree）；`/tmp` 条目须匹配 `<项目名>-*`、mtime 超过 `REAP_SESS_STALE_DAYS`（默认 7 天）、不在最近 1 小时内、且无活跃进程占用（`lsof +D`，保护并行会话）。
 
-### 6. worktree 交给 `cs wt gc`
+### 6. worktree 交给外接的清理程序
 本技能不自带 worktree 判断。「`git status` 干净」看不到被忽略的 `.env` 和数据库，也不知道分支有没有合入，照它删会丢东西。
 
-- PATH 里有带 `wt gc` 的 `cs`：转交给它，并转述它的结论。可用 `REAPER_CS` 指定别的路径。
-- 没有：只列出 worktree，请逐个确认后自己用 `git worktree remove`（不加 `--force`）。
+- 接法：把可执行文件放到 `~/.config/deadcode-reaper/worktree-cleaner`，或用 `REAPER_WORKTREE_CLEANER` 指定路径。它在仓库目录里被调用，带 `--dry-run` 只预演，不带才删，失败返回非 0；预演时每个可删的 worktree 输出一行 `将回收：<路径>`。
+- 没接：只列出 worktree，请逐个确认后自己用 `git worktree remove`（不加 `--force`）。
 - 已有别的定时任务在清理 worktree：加 `--no-worktrees` 跳过。
 
 ### 7. 查看累计功德账本
@@ -176,7 +176,7 @@ bash scripts/reap.sh --stats
 
 - **落到价值判断**：见上文「谁来判有没有用」——数据、记录、表、归档、配置、能力，或任何「以后用不用得上」的推断；
 - **判据不成立却想删**：还有引用、还在跑，但你觉得设计不好——那是重构不是删除；
-- **删除会改变别人的工作方式**：多机系统里别的机器在用的命令（2026-09-11 教训：`cs mail` / `cs setup`
+- **删除会改变别人的工作方式**：多机系统里别的机器在用的命令（2026-09-11 教训：有两个命令
   本机零调用，但一个是 agent 唯一外发通道、一个是 4 台服务器的部署入口——**单机统计判断不了多机系统**）；
 - **主人明确说过要留**：如 `free-imgbed` 必须留在 GitHub 且公开，存量图靠它。
 
