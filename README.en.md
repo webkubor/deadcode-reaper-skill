@@ -21,7 +21,7 @@
 
 ---
 
-Worktree removal is decided by `cs wt gc`; without it, worktrees are only listed. Use `--no-worktrees` to skip them.
+Worktree removal is decided by a cleaner you provide (`~/.config/deadcode-reaper/worktree-cleaner` or `REAPER_WORKTREE_CLEANER`); without one, worktrees are only listed. Use `--no-worktrees` to skip them.
 
 In sessions mode, optional `REAPER_BROWSER_GC` names one executable. Its `count` command prints one nonnegative integer. Applying cleanup invokes `apply` only for a positive count.
 

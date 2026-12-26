@@ -6,21 +6,22 @@
 
 ### 变更 (Changed)
 
-- **worktree 能不能删改由 `cs wt gc` 判断，本技能不再自带一套**。旧判据只看 `git status` 干净，看不到被忽略的 `.env` 和数据库，也不看分支有没有合入，`--bury` 可能误删。
-- `--check` 只用 `--dry-run` 调用它，保持只读；`--bury` 才真删，并且不碰分支。
-- **没有 `cs wt gc` 时只列出 worktree，`--bury` 也不删**。以前会直接删掉干净的 worktree，也会 prune 失效记录，现在都不做。
-- 新增 `--no-worktrees`（跳过 worktree）和环境变量 `REAPER_CS`（指定 cs 的路径）。同名但没有 `wt gc` 的 `cs` 不会被当真。
+- **worktree 能不能删改由外接的清理程序判断，本技能不再自带一套**。旧判据只看 `git status` 干净，看不到被忽略的 `.env` 和数据库，也不看分支有没有合入，`--bury` 可能误删。
+- `--check` 只用 `--dry-run` 调用它，保持只读；`--bury` 才真删。
+- **没接清理程序时只列出 worktree，`--bury` 也不删**。以前会直接删掉干净的 worktree，也会 prune 失效记录，现在都不做。
+- 清理程序放在 `~/.config/deadcode-reaper/worktree-cleaner`，或用 `REAPER_WORKTREE_CLEANER` 指定；接口见 SKILL.md。
+- 新增 `--no-worktrees`（跳过 worktree）。
 
 ### 测试 (Tests)
 
-- 重写 T8：没有 cs、同名的别家 cs、只读预演、报错、真删各一组，确认带 `.env` 的 worktree 不会丢。
+- 重写 T8：没接、没有执行权限、只读预演、报错、真删各一组，确认带 `.env` 的 worktree 不会丢。
 - 自检加进 GitHub Actions，在 Linux 和 macOS 上都跑。
 
 ## [1.5.0] - 2026-12-04
 
 ### 变更 (Changed)
 
-- **本技能成为「有没有用、该不该删」的唯一真源**：思维透镜 `subtraction` 的减法定律、成本不对称表、6 条客观判据、「什么时候必须问」与反模式并入本技能；`subtraction` 透镜与 CortexOS 规则改为指针。
+- **本技能成为「有没有用、该不该删」的唯一真源**：思维透镜 `subtraction` 的减法定律、成本不对称表、6 条客观判据、「什么时候必须问」与反模式并入本技能；其他文档只放指向本技能的指针。
 - **写明价值由 owner 判定**：客观判据命中才免请示；凡落到「有没有价值 / 以后用不用得上」的判断归 owner，agent 只摆谁在写、谁在读、留着的成本、删了会少什么。owner 已有的数据、记录、表、归档、配置、能力即便查不到读者也走这条。
 - 自动化判定铁律明确只覆盖可由 git 召回的代码、脚本、技能文件与临时产物。
 

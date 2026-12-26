@@ -43,7 +43,7 @@ usage() {
   🤖  AI 幽灵    *.rej (补丁拒绝块) / *.scratch.* / temp_*.py / scratch/ 临时脚本（跳过 venv/site-packages）
   🗑️  幽灵垃圾   *.bak / *.bak2 / *.update.lock / *~ / *.tmp / *.orig / .DS_Store
   📄  草稿碎片   < 100 字节且无 frontmatter 的散落 .md
-  🌳  残留工作树 能不能删由 cs wt gc 判断（--check 只预演，--apply 才删）；没装 cs 时只列出、不删
+  🌳  残留工作树 能不能删由外接的清理程序判断（--check 只预演，--apply 才删）；没接时只列出、不删
   🧟  会话遗留   仅 --sessions：已并入 main 的分支、/tmp 下本项目遗留（>7天且无进程占用）、
                  过期 stash（默认只报告）
   ⚡  构建缓存   项目级构建产物与系统级包管理器纯缓存（需 --cache / --system-cache）
@@ -485,39 +485,33 @@ if [ -z "$est_tokens" ]; then est_tokens=0; fi
 # 总计缩减磁盘容量（文本类 + 缓存类）
 grand_total_bytes=$((total_freed_bytes + freed_cache_bytes + system_cache_freed_bytes))
 
-# 残留 worktree：这里只数有几个，能不能删一律交给 cs wt gc 判断。
+# 残留 worktree：这里只数有几个，能不能删一律交给外接的清理程序判断。
 # 本脚本不自带判据：「git status 干净」看不到被忽略的 .env 和数据库，也不知道分支有没有合入。
 wt_paths=()
 wt_report=""
 wt_failed=0
 wt_reaped_count=0
 wt_pending=0
-CS_WT=""
+WT_CLEANER=""
 
-# cs 这个名字别的工具也在用（例如 Scala 的 coursier），确认它真有 wt gc 才算数。
-find_cs_wt() {
-  local bin help
-  bin="$(command -v "${REAPER_CS:-cs}" 2>/dev/null)" || return 1
-  help="$("$bin" wt gc --help 2>/dev/null)" || return 1
-  case "$help" in
-    *--dry-run*--no-branches*) printf '%s' "$bin" ;;
-    *) return 1 ;;
-  esac
+# 清理程序是用户自备的可执行文件：在仓库目录里调用，带 --dry-run 只预演，不带才删。
+find_wt_cleaner() {
+  local bin="${REAPER_WORKTREE_CLEANER:-${XDG_CONFIG_HOME:-$HOME/.config}/deadcode-reaper/worktree-cleaner}"
+  [ -f "$bin" ] && [ -x "$bin" ] && printf '%s' "$bin"
 }
 
-# 只处理 worktree（--no-branches）；分支仍归 --sessions 管。
-run_cs_wt_gc() {
+run_wt_cleaner() {
   wt_failed=0
-  wt_report="$("$CS_WT" wt gc --all --no-branches "$@" 2>&1)" || wt_failed=1
+  wt_report="$("$WT_CLEANER" "$@" 2>&1)" || wt_failed=1
 }
 
 if [ "$ENABLE_WORKTREES" -eq 1 ] && git rev-parse --git-dir >/dev/null 2>&1; then
   while IFS= read -r p; do
     [ -n "$p" ] && wt_paths+=("$p")
   done < <(git worktree list --porcelain 2>/dev/null | sed -n 's/^worktree //p' | tail -n +2)
-  if [ "${#wt_paths[@]}" -gt 0 ] && CS_WT="$(find_cs_wt)"; then
-    run_cs_wt_gc --dry-run
-    # 只影响「项目很干净」这句话；真删由 cs 重新核对
+  if [ "${#wt_paths[@]}" -gt 0 ] && WT_CLEANER="$(find_wt_cleaner)"; then
+    run_wt_cleaner --dry-run
+    # 只影响「项目很干净」这句话；真删由清理程序重新核对
     wt_pending="$(printf '%s\n' "$wt_report" | grep -c '将回收：' || true)"
   fi
 fi
@@ -736,12 +730,12 @@ if [ "$SHARE_MODE" -eq 0 ]; then
     echo "🌳 Git Worktree 状态:"
     if [ "${#wt_paths[@]}" -eq 0 ]; then
       echo "  ✅ 仅单一主工作区"
-    elif [ -n "$CS_WT" ]; then
-      echo "  由 cs wt gc 判断（以下是预演，未改动）:"
+    elif [ -n "$WT_CLEANER" ]; then
+      echo "  由清理程序判断（以下是预演，未改动）:"
       printf '%s\n' "$wt_report" | sed 's/^/    /'
-      [ "$wt_failed" -eq 0 ] || echo "  ⚠️  cs wt gc 没跑完整，原因见上"
+      [ "$wt_failed" -eq 0 ] || echo "  ⚠️  清理程序没跑完整，原因见上"
     else
-      echo "  📋 有 ${#wt_paths[@]} 个 worktree，本机没有 cs wt gc，只列出、不删:"
+      echo "  📋 有 ${#wt_paths[@]} 个 worktree，没有接清理程序，只列出、不删:"
       for p in "${wt_paths[@]}"; do echo "    - $p"; done
     fi
   fi
@@ -879,17 +873,17 @@ if [ "$ENABLE_SYSTEM_CACHE" -eq 1 ]; then
   rm -rf "$HOME/Library/Caches/"*updater* 2>/dev/null || true
 fi
 
-# 残留 worktree：交给 cs wt gc 删（它自己重新核对一遍，不沿用上面的预演结果）
-if [ "${#wt_paths[@]}" -gt 0 ] && [ -n "$CS_WT" ]; then
-  run_cs_wt_gc
+# 残留 worktree：交给清理程序删（它自己重新核对一遍，不沿用上面的预演结果）
+if [ "${#wt_paths[@]}" -gt 0 ] && [ -n "$WT_CLEANER" ]; then
+  run_wt_cleaner
   # 按删除前后的实际数量计数，不解析它的输出文字
   wt_left="$(git worktree list --porcelain 2>/dev/null | grep -c '^worktree ' || true)"
   wt_reaped_count=$(( ${#wt_paths[@]} + 1 - wt_left ))
   [ "$wt_reaped_count" -ge 0 ] || wt_reaped_count=0
   if [ "$SHARE_MODE" -eq 0 ]; then
-    echo "  🌳 cs wt gc 清理 worktree $wt_reaped_count 个:"
+    echo "  🌳 清理 worktree $wt_reaped_count 个:"
     printf '%s\n' "$wt_report" | sed 's/^/    /'
-    [ "$wt_failed" -eq 0 ] || echo "  ⚠️  cs wt gc 没跑完整，原因见上"
+    [ "$wt_failed" -eq 0 ] || echo "  ⚠️  清理程序没跑完整，原因见上"
   fi
 fi
 

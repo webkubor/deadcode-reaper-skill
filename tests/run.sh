@@ -10,6 +10,8 @@
 # 退出码: 0 全过；非 0 有用例失败
 
 set -uo pipefail
+# 不让测试用到本机真实的清理程序
+export REAPER_WORKTREE_CLEANER=/nonexistent
 
 REPO_ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 SCRIPT="$REPO_ROOT/scripts/reap.sh"
@@ -249,11 +251,11 @@ else
 fi
 rm -f "/tmp/${tmp_proj}-newrun"
 
-# --- T8: worktree 能不能删只听 cs wt gc 的；没有 cs 时只列出、不删 ---
+# --- T8: worktree 能不能删只听外接的清理程序；没接时只列出、不删 ---
 #
 # 旧版自带一套「git status 干净就删」的判据，看不到被忽略的 .env，也不看分支有没有合入。
 echo ""
-echo "T8 · worktree 交给 cs wt gc 判断"
+echo "T8 · worktree 交给外接的清理程序判断"
 rm -rf "$TMP"
 mkdir -p "$TMP"
 # git 输出的是物理路径（macOS 上 /var → /private/var），断言须用 pwd -P 对齐
@@ -264,58 +266,61 @@ gcommit() { git -c user.email=test@x -c user.name=test commit -q "$@"; }
 (cd "$TMP" && git worktree add -q "$WTS/wt-done" -b wt-done)
 echo "KEY=1" > "$WTS/wt env/.env"
 
-# 没有 cs：带 .env 的和干净的都只列出、不删
-out=$(cd "$TMP" && REAPER_CS=no-such-cs bash "$SCRIPT" --check 2>&1)
-assert_contains "  没有 cs 时列出 worktree（含空格路径）" "    - $WTS/wt env" "$out"
-assert_contains "  没有 cs 时说明只列出不删" "只列出、不删" "$out"
-(cd "$TMP" && REAPER_CS=no-such-cs bash "$SCRIPT" --bury >/dev/null 2>&1)
-assert_file_exists "  没有 cs 时 --bury 不删干净的 worktree" "$WTS/wt-done"
-assert_file_exists "  没有 cs 时 .env 幸存" "$WTS/wt env/.env"
+# 没接清理程序：带 .env 的和干净的都只列出、不删
+out=$(cd "$TMP" && bash "$SCRIPT" --check 2>&1)
+assert_contains "  没接时列出 worktree（含空格路径）" "    - $WTS/wt env" "$out"
+assert_contains "  没接时说明只列出不删" "只列出、不删" "$out"
+(cd "$TMP" && bash "$SCRIPT" --bury >/dev/null 2>&1)
+assert_file_exists "  没接时 --bury 不删干净的 worktree" "$WTS/wt-done"
+assert_file_exists "  没接时 .env 幸存" "$WTS/wt env/.env"
 
-# 同名但没有 wt gc 的 cs（例如 coursier）按没有处理
 FAKE="$WTS/bin"
 mkdir -p "$FAKE"
-printf '#!/bin/sh\necho "$*" >> "%s/other.log"\nexit 1\n' "$WTS" > "$FAKE/other-cs"
-# 假 cs：记下收到的参数；真跑时只删 wt-done
-cat > "$FAKE/cs" <<EOF
+printf '#!/bin/sh\ngit worktree remove "%s/wt-done"\n' "$WTS" > "$FAKE/not-executable"
+# 假清理程序：记下收到的参数；真跑时只删 wt-done
+cat > "$FAKE/cleaner" <<EOF
 #!/bin/sh
-case "\$*" in *--help*) echo "--dry-run --no-branches"; exit 0 ;; esac
-echo "\$*" >> "$WTS/calls.log"
+echo "args:\$*" >> "$WTS/calls.log"
 case "\$*" in
   *--dry-run*) echo "将回收：wt-done" ;;
   *) git worktree remove "$WTS/wt-done" && echo "已回收：wt-done" ;;
 esac
 [ ! -e "$WTS/fail" ]
 EOF
-chmod +x "$FAKE/cs" "$FAKE/other-cs"
-out=$(cd "$TMP" && REAPER_CS="$FAKE/other-cs" bash "$SCRIPT" --bury 2>&1)
-assert_contains "  同名的别家 cs 不当真" "只列出、不删" "$out"
-assert_file_exists "  同名的别家 cs 不触发删除" "$WTS/wt-done"
+chmod +x "$FAKE/cleaner"
+out=$(cd "$TMP" && REAPER_WORKTREE_CLEANER="$FAKE/not-executable" bash "$SCRIPT" --bury 2>&1)
+assert_contains "  没有执行权限的文件不当真" "只列出、不删" "$out"
+assert_file_exists "  没有执行权限的文件不触发删除" "$WTS/wt-done"
 
-out=$(cd "$TMP" && REAPER_CS="$FAKE/cs" bash "$SCRIPT" --check 2>&1)
-assert_contains "  --check 转述 cs 的判断" "将回收：wt-done" "$out"
+out=$(cd "$TMP" && REAPER_WORKTREE_CLEANER="$FAKE/cleaner" bash "$SCRIPT" --check 2>&1)
+assert_contains "  --check 转述清理程序的判断" "将回收：wt-done" "$out"
 if grep -qv -- '--dry-run' "$WTS/calls.log"; then
-  echo "  ✗ --check 调用了不带 --dry-run 的 cs"; FAIL=$((FAIL+1)); FAILED_TESTS+=("--check 只读")
+  echo "  ✗ --check 调用清理程序时没带 --dry-run"; FAIL=$((FAIL+1)); FAILED_TESTS+=("--check 只读")
 else
-  echo "  ✓ --check 只用 --dry-run 调用 cs"; PASS=$((PASS+1))
+  echo "  ✓ --check 只用 --dry-run 调用清理程序"; PASS=$((PASS+1))
 fi
 assert_file_exists "  --check 之后 worktree 还在" "$WTS/wt-done"
 
 : > "$WTS/calls.log"
-out=$(cd "$TMP" && REAPER_CS="$FAKE/cs" bash "$SCRIPT" --check --no-worktrees 2>&1)
+out=$(cd "$TMP" && REAPER_WORKTREE_CLEANER="$FAKE/cleaner" bash "$SCRIPT" --check --no-worktrees 2>&1)
 assert_not_contains "  --no-worktrees 不看 worktree" "Worktree 状态" "$out"
-assert_not_contains "  --no-worktrees 不调用 cs" "wt gc" "$(cat "$WTS/calls.log")"
+assert_not_contains "  --no-worktrees 不调用清理程序" "args:" "$(cat "$WTS/calls.log")"
+
+mkdir -p "$WTS/xdg/deadcode-reaper"
+cp "$FAKE/cleaner" "$WTS/xdg/deadcode-reaper/worktree-cleaner"
+out=$(cd "$TMP" && REAPER_WORKTREE_CLEANER= XDG_CONFIG_HOME="$WTS/xdg" bash "$SCRIPT" --check 2>&1)
+assert_contains "  认得默认位置的清理程序" "将回收：wt-done" "$out"
 
 touch "$WTS/fail"
-out=$(cd "$TMP" && REAPER_CS="$FAKE/cs" bash "$SCRIPT" --check 2>&1)
-assert_contains "  cs 报错时说明没跑完整" "没跑完整" "$out"
+out=$(cd "$TMP" && REAPER_WORKTREE_CLEANER="$FAKE/cleaner" bash "$SCRIPT" --check 2>&1)
+assert_contains "  清理程序报错时说明没跑完整" "没跑完整" "$out"
 rm "$WTS/fail"
 
-out=$(cd "$TMP" && REAPER_CS="$FAKE/cs" bash "$SCRIPT" --bury 2>&1)
-assert_contains "  --bury 只清 worktree，不碰分支" "wt gc --all --no-branches" "$(tail -1 "$WTS/calls.log")"
+out=$(cd "$TMP" && REAPER_WORKTREE_CLEANER="$FAKE/cleaner" bash "$SCRIPT" --bury 2>&1)
+assert_contains "  --bury 不带 --dry-run 真跑" "args:|" "$(tail -1 "$WTS/calls.log")|"
 assert_contains "  --bury 按实际删掉的数量计数" "清理 worktree 1 个" "$out"
-assert_file_gone "  cs 判定可删的被删掉" "$WTS/wt-done"
-assert_file_exists "  cs 没删的保留（.env 还在）" "$WTS/wt env/.env"
+assert_file_gone "  清理程序判定可删的被删掉" "$WTS/wt-done"
+assert_file_exists "  清理程序没删的保留（.env 还在）" "$WTS/wt env/.env"
 rm -rf "$WTS"
 
 # --- T9: 经软链调用时自身排除仍生效（2026-11-19 教训：批处理脚本 经 ~/.gemini/... 软链调用，
